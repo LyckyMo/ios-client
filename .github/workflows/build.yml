@@ -4,10 +4,10 @@ on:
     inputs:
       ref:
         description: Telegram-iOS commit
-        default: d687db62f3ae6a23ebf11f9db255791d036b5ecd
+        default: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
       runner:
         description: Machine label (its Xcode must match versions.json of the commit)
-        default: macos-26
+        default: xcode-27
 permissions:
   contents: read
 jobs:
@@ -50,19 +50,34 @@ jobs:
           c.update(api_id=i,api_hash=h,bundle_id="app.sled.client",app_specific_url_scheme="sled",appstore_id="0",premium_iap_product_id="",enable_siri=False,enable_icloud=False)
           json.dump(c,open("/Users/Shared/config.json","w"))
           P
+      - uses: actions/cache/restore@v4
+        with:
+          path: /Users/Shared/cache
+          key: bazel-${{ inputs.runner }}-${{ inputs.ref }}-${{ github.run_id }}
+          restore-keys: |
+            bazel-${{ inputs.runner }}-${{ inputs.ref }}-
+            bazel-${{ inputs.runner }}-
       - name: Build
         run: |
+          mkdir -p /Users/Shared/cache
           cd /Users/Shared/telegram-ios
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          python3 -u build-system/Make/Make.py --bazelUserRoot=/private/var/tmp/_bazel_containerhost build \
+          python3 -u build-system/Make/Make.py --bazelUserRoot=/private/var/tmp/_bazel_containerhost --cacheDir=/Users/Shared/cache build --continueOnError \
             --configurationPath=/Users/Shared/config.json \
             --codesigningInformationPath=build-system/fake-codesigning \
             --configuration=release_arm64 --buildNumber=100001
-      - name: Collect
+      - name: Cache size
         if: always()
+        run: df -h /; du -sh /Users/Shared/cache
+      - uses: actions/cache/save@v4
+        if: always()
+        continue-on-error: true
+        with:
+          path: /Users/Shared/cache
+          key: bazel-${{ inputs.runner }}-${{ inputs.ref }}-${{ github.run_id }}
+      - name: Collect
         run: |
-          df -h /
-          mkdir -p out; find /Users/Shared/telegram-ios/bazel-out/ -name Telegram.ipa -exec cp -f {} out/Sled.ipa \; ; ls -la out
+          mkdir -p out; cp -fL /Users/Shared/telegram-ios/bazel-bin/Telegram/Telegram.ipa out/Sled.ipa || cp -fL $(ls /Users/Shared/telegram-ios/bazel-out/*/bin/Telegram/Telegram.ipa | head -1) out/Sled.ipa; ls -la out
       - uses: actions/upload-artifact@v4
         with:
           name: Sled

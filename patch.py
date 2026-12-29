@@ -57,6 +57,19 @@ def own_storage():
     # Passcode items go to the app's default keychain group for the same reason.
     edit("submodules/PasscodeCore/Sources/Passcode.swift",
          '        #if !os(macOS)\n        query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()\n        #endif\n', "")
+    # Nothing changes the query afterwards, and the module treats that warning as an error.
+    edit("submodules/PasscodeCore/Sources/Passcode.swift",
+         "    func query(_ account: String) throws -> [String: Any] {\n        var query: [String: Any] = [",
+         "    func query(_ account: String) throws -> [String: Any] {\n        let query: [String: Any] = [")
+
+
+def older_xcode():
+    # The October source already calls one iOS 27.1 API that Xcode 26 does not know.
+    import json
+    if json.loads((SRC / "versions.json").read_text())["xcode"].startswith("26"):
+        edit("submodules/Display/Source/WindowContent.swift",
+             "            return self.eventView.reservedRegions(kind: .division).first(where: \\.isActive)?.frame\n",
+             "            return nil\n")
 
 
 def signing_profiles():
@@ -80,6 +93,6 @@ def signing_profiles():
             run("openssl", "smime", "-sign", "-nodetach", "-binary", "-outform", "der", "-signer", pem, "-inkey", pem, "-in", str(plain), "-out", str(file))
 
 
-for step in (name_and_icon, no_extensions, own_storage, signing_profiles):
+for step in (name_and_icon, no_extensions, own_storage, older_xcode, signing_profiles):
     step()
     print("ok:", step.__name__)
