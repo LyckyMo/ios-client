@@ -17,7 +17,7 @@ jobs:
           sudo mkdir -p /Users/Shared && sudo chown "$USER" /Users/Shared
           git clone --depth 1 --recursive --shallow-submodules -j8 https://github.com/TelegramMessenger/Telegram-iOS.git /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios && git rev-parse HEAD && cat versions.json
-      - name: Name and icon
+      - name: Our changes
         run: python3 patch.py /Users/Shared/telegram-ios
       - name: Select Xcode
         run: |
@@ -32,7 +32,10 @@ jobs:
           python3 - <<'P'
           import json,os
           p="build-system/appstore-configuration.json";c=json.load(open(p))
-          c["api_id"]=os.environ.get("API_ID") or "1";c["api_hash"]=os.environ.get("API_HASH") or "0"*32
+          i,h=os.environ["API_ID"].strip(),os.environ["API_HASH"].strip()
+          assert i.isdigit() and 4<=len(i)<=10,"TG_API_ID must be digits only"
+          assert len(h)==32 and all(x in "0123456789abcdef" for x in h),"TG_API_HASH must be 32 hex characters"
+          c.update(api_id=i,api_hash=h,bundle_id="app.sled.client",app_specific_url_scheme="sled",appstore_id="0",premium_iap_product_id="",enable_siri=False,enable_icloud=False)
           json.dump(c,open("/Users/Shared/config.json","w"))
           P
       - name: Build
@@ -47,9 +50,10 @@ jobs:
         if: always()
         run: |
           df -h /
-          mkdir -p out; find /Users/Shared/telegram-ios/bazel-out/ -name Telegram.ipa -exec cp {} out/ \; ; ls -la out
+          mkdir -p out; find /Users/Shared/telegram-ios/bazel-out/ -name Telegram.ipa -exec cp -f {} out/Sled.ipa \; ; ls -la out
       - uses: actions/upload-artifact@v4
         with:
-          name: ipa
+          name: Sled
+          if-no-files-found: error
           path: out/
           retention-days: 7
