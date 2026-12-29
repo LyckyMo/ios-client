@@ -17,6 +17,8 @@ jobs:
           sudo mkdir -p /Users/Shared && sudo chown "$USER" /Users/Shared
           git clone --depth 1 --recursive --shallow-submodules -j8 https://github.com/TelegramMessenger/Telegram-iOS.git /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios && git rev-parse HEAD && cat versions.json
+      - name: Name and icon
+        run: python3 patch.py /Users/Shared/telegram-ios
       - name: Select Xcode
         run: |
           V=$(python3 -c 'import json;print(json.load(open("/Users/Shared/telegram-ios/versions.json"))["xcode"])')
