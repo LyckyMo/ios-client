@@ -1,11 +1,18 @@
 name: build
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Telegram-iOS commit
+        default: d687db62f3ae6a23ebf11f9db255791d036b5ecd
+      runner:
+        description: Machine label (its Xcode must match versions.json of the commit)
+        default: macos-26
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
@@ -13,10 +20,15 @@ jobs:
         run: |
           sw_vers; sysctl -n hw.ncpu hw.memsize; df -h /
       - name: Get source
+        env:
+          REF: ${{ inputs.ref }}
         run: |
           sudo mkdir -p /Users/Shared && sudo chown "$USER" /Users/Shared
-          git clone --depth 1 --recursive --shallow-submodules -j8 https://github.com/TelegramMessenger/Telegram-iOS.git /Users/Shared/telegram-ios
-          cd /Users/Shared/telegram-ios && git rev-parse HEAD && cat versions.json
+          git init -q /Users/Shared/telegram-ios && cd /Users/Shared/telegram-ios
+          git remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
+          git fetch -q --depth 1 origin "$REF" && git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 8
+          git rev-parse HEAD && cat versions.json
       - name: Our changes
         run: python3 patch.py /Users/Shared/telegram-ios
       - name: Select Xcode
