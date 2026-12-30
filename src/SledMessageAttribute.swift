@@ -61,7 +61,7 @@ func sledCarryOver(previous: Message, updated: StoreMessage) -> StoreMessage {
     var changed = own == nil && kept != nil
 
     let isEdit = updated.attributes.contains(where: { $0 is EditedMessageAttribute })
-    if isEdit && previous.text != updated.text && !previous.text.isEmpty && previous.minAutoremoveOrClearTimeout == nil {
+    if SledSettings.isOn(.editHistory) && isEdit && previous.text != updated.text && !previous.text.isEmpty && previous.minAutoremoveOrClearTimeout == nil {
         var date = previous.timestamp
         for attribute in previous.attributes {
             if let attribute = attribute as? EditedMessageAttribute, attribute.date != 0 {
@@ -83,6 +83,18 @@ func sledCarryOver(previous: Message, updated: StoreMessage) -> StoreMessage {
 }
 
 private func sledKeepsDeleted(_ message: Message) -> Bool {
+    let key: SledSettings.Key
+    if message.id.peerId.namespace == Namespaces.Peer.CloudUser {
+        key = .keepDeletedPrivate
+    } else if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+        key = .keepDeletedChannels
+    } else {
+        key = .keepDeletedGroups
+    }
+    // One already kept stays until it is cleared, whatever the switch says now.
+    if !SledSettings.isOn(key) && (message.sledAttribute?.deletedAt ?? 0) == 0 {
+        return false
+    }
     if message.id.namespace != Namespaces.Message.Cloud || message.id.peerId.namespace == Namespaces.Peer.SecretChat {
         return false
     }
@@ -96,6 +108,7 @@ private func sledKeepsDeleted(_ message: Message) -> Bool {
 /// For deletions that came from the server: marks the messages we keep and returns the ids that must really go.
 func sledMarkDeleted(transaction: Transaction, ids: [MessageId]) -> [MessageId] {
     var result: [MessageId] = []
+    var kept: [MessageId] = []
     for id in ids {
         guard let message = transaction.getMessage(id), sledKeepsDeleted(message) else {
             result.append(id)
@@ -115,6 +128,7 @@ func sledMarkDeleted(transaction: Transaction, ids: [MessageId]) -> [MessageId] 
             deletedAt = previous.deletedAt
         } else {
             deletedAt = Int32(Date().timeIntervalSince1970)
+            kept.append(id)
         }
         transaction.updateMessage(id, update: { current in
             var forwardInfo: StoreMessageForwardInfo?
@@ -131,5 +145,6 @@ func sledMarkDeleted(transaction: Transaction, ids: [MessageId]) -> [MessageId] 
             return .update(StoreMessage(id: current.id, customStableId: nil, globallyUniqueId: current.globallyUniqueId, groupingKey: current.groupingKey, threadId: current.threadId, timestamp: current.timestamp, flags: StoreMessageFlags(current.flags), tags: current.tags, globalTags: current.globalTags, localTags: current.localTags, forwardInfo: forwardInfo, authorId: current.author?.id, text: current.text, attributes: attributes, media: current.media))
         })
     }
+    sledIndexDeleted(transaction: transaction, ids: kept)
     return result
 }

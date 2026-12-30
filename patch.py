@@ -144,6 +144,170 @@ def kept_messages():
          "        var canViewStats = false\n        var canViewAuthor = false\n")
 
 
-for step in (name_and_icon, no_extensions, own_storage, older_xcode, signing_profiles, kept_messages):
+def settings_screen():
+    # "След Настройки" above "Уведомления и звуки", and the switches everything below asks.
+    shutil.copy(HERE / "src/SledSettings.swift", SRC / "submodules/TelegramCore/Sources/SyncCore/SledSettings.swift")
+    shutil.copy(HERE / "src/SledSettingsController.swift", SRC / "submodules/SettingsUI/Sources/SledSettingsController.swift")
+    screen = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources"
+    edit(f"{screen}/PeerInfoScreen.swift", "    case notificationsAndSounds\n", "    case sled\n    case notificationsAndSounds\n")
+    items = f"{screen}/PeerInfoSettingsItems.swift"
+    edit(items, "    case shortcuts\n    case advanced\n", "    case shortcuts\n    case sled\n    case advanced\n")
+    edit(items, "    let notificationsWarning: Bool\n",
+         '    items[.sled]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.baseLanguageCode == "ru" ? "След Настройки" : "Sled Settings", icon: PresentationResourcesSettings.settings, action: {\n'
+         "        interaction.openSettings(.sled)\n    }))\n    \n    let notificationsWarning: Bool\n")
+    edit(f"{screen}/PeerInfoScreenSettingsActions.swift", "        case .notificationsAndSounds:\n",
+         "        case .sled:\n            push(sledSettingsController(context: self.context))\n        case .notificationsAndSounds:\n")
+
+
+def ghost():
+    state = "submodules/TelegramCore/Sources/State"
+    edit(f"{state}/ManagedAccountPresence.swift", "updateStatus(offline: .boolFalse)", "updateStatus(offline: SledSettings.isOn(.ghost) ? .boolTrue : .boolFalse)")
+    edit(f"{state}/ManagedLocalInputActivities.swift",
+         "            if peerId == accountPeerId {\n                return .complete()\n            }\n",
+         "            if peerId == accountPeerId {\n                return .complete()\n            }\n"
+         "            if SledSettings.isOn(.ghost), let activity {\n"
+         "                if case .speakingInGroupCall = activity {\n                } else {\n                    return .complete()\n                }\n            }\n")
+
+    # Reads: the local state counts as sent.
+    core = f"{state}/Core/SyncCoreReadStateExecutors.swift"
+    edit(core, "        let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))\n",
+         "        let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))\n"
+         "        if sledHidesReads(peer: peer) {\n            return .single(.pushed(content: pushed))\n        }\n")
+    head = "private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {\n"
+    edit(core, head, head +
+         "    return sledHidesReads(postbox: postbox, peerId: peerId)\n"
+         "    |> mapToSignal { hidden -> Signal<SyncCoreReadStateAnswer, NoError> in\n"
+         "        if hidden {\n            return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))\n        }\n"
+         "        return sledThreadReadPush(postbox: postbox, network: network, peerId: peerId, threadId: threadId, maxId: maxId)\n    }\n}\n\n" +
+         head.replace("syncCoreThreadReadPush", "sledThreadReadPush"))
+    old = f"{state}/SynchronizePeerReadState.swift"
+    head = "private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {\n"
+    edit(old, head, head +
+         "    return sledHidesReads(postbox: postbox, peerId: peerId)\n"
+         "    |> castError(PeerReadStateValidationError.self)\n"
+         "    |> mapToSignal { hidden -> Signal<PeerReadState, PeerReadStateValidationError> in\n"
+         "        if hidden {\n            return .single(readState)\n        }\n"
+         "        return sledPushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, readState: readState)\n    }\n}\n\n" +
+         head.replace("pushPeerReadState", "sledPushPeerReadState"))
+    threads = f"{state}/PendingThreadReads.swift"
+    head = "private func pushThreadRead(postbox: Postbox, network: Network, item: PendingThreadReads.Item) -> Signal<Never, NoError> {\n"
+    edit(threads, head, head +
+         "    return sledHidesReads(postbox: postbox, peerId: PeerId(item.peerId))\n"
+         "    |> mapToSignal { hidden -> Signal<Never, NoError> in\n"
+         "        if hidden {\n            return postbox.transaction { transaction -> Void in\n"
+         "                removePendingThreadRead(transaction: transaction, item: item)\n            }\n            |> ignoreValues\n        }\n"
+         "        return sledPushThreadRead(postbox: postbox, network: network, item: item)\n    }\n}\n\n" +
+         head.replace("pushThreadRead", "sledPushThreadRead"))
+    consume = f"{state}/ManagedSynchronizeConsumeMessageContentsOperations.swift"
+    head = "operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {\n"
+    edit(consume, head, head +
+         "    let messageIds = sledSentConsumedIds(transaction: transaction, peerId: peerId, ids: operation.messageIds)\n"
+         "    if messageIds.isEmpty {\n        return .complete()\n    }\n")
+    edit(consume, "id: operation.messageIds.map { $0.id }", "id: messageIds.map { $0.id }", 2)
+
+
+def copying():
+    core = "submodules/TelegramCore/Sources"
+    edit(f"{core}/Utils/MessageUtils.swift", "    func isCopyProtected() -> Bool {\n",
+         "    func isCopyProtected() -> Bool {\n        if sledAllowsCopy(self) {\n            return false\n        }\n")
+    edit(f"{core}/Utils/PeerUtils.swift", "    var isCopyProtectionEnabled: Bool {\n        switch self {\n",
+         "    var isCopyProtectionEnabled: Bool {\n        if SledSettings.isOn(.allowCopy) {\n            return false\n        }\n        switch self {\n")
+    flags = "cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)"
+    edit(f"{core}/TelegramEngine/Data/PeersData.swift",
+         "                if let cachedPeerData = view.cachedData as? CachedUserData {\n                    return cachedPeerData.flags.contains(.copyProtectionEnabled)\n",
+         "                if SledSettings.isOn(.allowCopy) {\n                    return false\n                }\n"
+         "                if let cachedPeerData = view.cachedData as? CachedUserData {\n                    return cachedPeerData.flags.contains(.copyProtectionEnabled)\n")
+    ui = "submodules/TelegramUI/Sources"
+    edit(f"{ui}/ChatControllerContentData.swift", f"copyProtectionEnabled = {flags}", f"copyProtectionEnabled = !SledSettings.isOn(.allowCopy) && ({flags})")
+    edit(f"{ui}/ChatHistoryListNode.swift", f"isCopyProtectionEnabled = {flags}", f"isCopyProtectionEnabled = !SledSettings.isOn(.allowCopy) && ({flags})")
+    edit(f"{ui}/ChatInterfaceStateContextMenus.swift", "if copyProtection == true || myCopyProtection == true {", "if copyProtection == true || (myCopyProtection == true && !SledSettings.isOn(.allowCopy)) {")
+    edit(f"{ui}/StoreDownloadedMedia.swift", f"as? CachedUserData, {flags} {{", f"as? CachedUserData, !SledSettings.isOn(.allowCopy), {flags} {{")
+    edit(f"{ui}/StoreDownloadedMedia.swift", "if channel.flags.contains(.copyProtectionEnabled) {", "if !SledSettings.isOn(.allowCopy) && channel.flags.contains(.copyProtectionEnabled) {")
+    enqueue = f"{core}/PendingMessages/EnqueueMessage.swift"
+    edit(enqueue, "        if forwardSourceId(transaction: transaction, sourceMessage: message) == nil {\n            return message\n",
+         "        if forwardSourceId(transaction: transaction, sourceMessage: message) == nil || sledCopiesProtected(transaction: transaction, message: message) {\n            return message\n")
+    edit(enqueue, "                            mediaReference = .standalone(media: media)\n                        }\n                    }\n                    var text = sourceMessage.text\n",
+         "                            mediaReference = .standalone(media: media)\n                        }\n"
+         "                    } else if sledCopiesProtected(transaction: transaction, message: sourceMessage), let media = sourceMessage.media.first {\n"
+         "                        mediaReference = .message(message: MessageReference(sourceMessage), media: media)\n                    }\n                    var text = sourceMessage.text\n")
+
+
+def many_accounts():
+    edit("submodules/AccountUtils/Sources/AccountUtils.swift", "maximumNumberOfAccounts = 3\n", "maximumNumberOfAccounts = 100\n")
+    edit("submodules/AccountUtils/Sources/AccountUtils.swift", "maximumPremiumNumberOfAccounts = 4\n", "maximumPremiumNumberOfAccounts = 100\n")
+    for path in ("SettingsUI/Sources/DeleteAccountOptionsController.swift", "SettingsUI/Sources/LogoutOptionsController.swift",
+                 "TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift"):
+        edit(f"submodules/{path}", "var maximumAvailableAccounts: Int = 3\n", "var maximumAvailableAccounts: Int = 100\n")
+        edit(f"submodules/{path}", "maximumAvailableAccounts = 4\n", "maximumAvailableAccounts = 100\n", 2)
+
+
+def chat_tools():
+    ui = "submodules/TelegramUI/Sources"
+    # Voice effect: after dictation has taken its samples, before the encoder.
+    shutil.copy(HERE / "src/SledVoiceEffect.swift", SRC / ui / "SledVoiceEffect.swift")
+    recorder = f"{ui}/ManagedAudioRecorder.swift"
+    edit(recorder, "    private let sampleTaps = Bag<", "    private let sledVoiceEffect = SledVoiceEffect(effect: SledSettings.voiceEffect)\n    private let sampleTaps = Bag<")
+    edit(recorder, "        let millisecondsPerPacket = 60\n        let encoderPacketSizeInBytes = 16000 / 1000 * millisecondsPerPacket * 2\n        \n        let currentEncoderPacket = malloc(encoderPacketSizeInBytes)!\n        defer {\n            free(currentEncoderPacket)\n        }\n        \n        var bufferOffset = 0\n",
+         "        if let effect = self.sledVoiceEffect, let data = buffer.mData {\n"
+         "            effect.process(data.assumingMemoryBound(to: Int16.self), count: Int(buffer.mDataByteSize) / 2)\n        }\n        \n"
+         "        let millisecondsPerPacket = 60\n        let encoderPacketSizeInBytes = 16000 / 1000 * millisecondsPerPacket * 2\n        \n        let currentEncoderPacket = malloc(encoderPacketSizeInBytes)!\n        defer {\n            free(currentEncoderPacket)\n        }\n        \n        var bufferOffset = 0\n")
+
+    # Check before sending: recordings open for review, stickers ask.
+    edit(f"{ui}/Chat/ChatControllerMediaRecording.swift",
+         "        var sendImmediately = false\n        if let _ = self.presentationInterfaceState.sendPaidMessageStars, case .send = action {\n",
+         "        var sendImmediately = false\n        if SledSettings.isOn(.confirmSend), case .send = action {\n            updatedAction = .preview\n"
+         "        } else if let _ = self.presentationInterfaceState.sendPaidMessageStars, case .send = action {\n")
+    edit(f"{ui}/ChatController.swift",
+         "            var attributes: [MessageAttribute] = []\n            if let query = query {\n                attributes.append(EmojiSearchQueryMessageAttribute(query: query))\n            }\n",
+         (HERE / "src/sticker.swift").read_text() +
+         "            var attributes: [MessageAttribute] = []\n            if let query = query {\n                attributes.append(EmojiSearchQueryMessageAttribute(query: query))\n            }\n")
+
+    menus = f"{ui}/ChatInterfaceStateContextMenus.swift"
+    forward = "                    interfaceInteraction.forwardMessages(selectAll || isImage ? messages : [message])\n                    f(.dismissWithoutContent)\n                })))\n"
+    edit(menus, forward, forward + (HERE / "src/forward.swift").read_text())
+    sending = f"{ui}/ChatControllerForwardMessages.swift"
+    head = "    func forwardMessages(messages: [EngineRawMessage], options: ChatInterfaceForwardOptionsState? = nil, resetCurrent: Bool) {\n"
+    edit(sending, head, head + "        let sledHidesAuthor = SledSettings.takeNextForwardHidesAuthor()\n")
+    edit(sending, "hideNames: !hasNotOwnMessages,", "hideNames: sledHidesAuthor || !hasNotOwnMessages,", 2)
+    edit(sending, "hideNames: forwardOptions?.hideNames == true,", "hideNames: sledHidesAuthor || forwardOptions?.hideNames == true,")
+    edit(sending, "$0.withUpdatedForwardMessageIds(messages.map { $0.id }).withoutSelectionState()",
+         "$0.withUpdatedForwardMessageIds(messages.map { $0.id }).withUpdatedForwardOptionsState(sledHidesAuthor ? ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false) : $0.forwardOptionsState).withoutSelectionState()")
+
+    # Translate: always offered, and the first item of the menu.
+    edit(menus, "canTranslateText(context: context, text: translationText, showTranslate: translationSettings.showTranslate,",
+         "canTranslateText(context: context, text: translationText, showTranslate: translationSettings.showTranslate || SledSettings.isOn(.quickTranslate),")
+    edit(menus, "                if canTranslate {\n                    actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuTranslate,",
+         "                if canTranslate {\n                    actions.insert(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuTranslate,")
+    edit(menus, "messageEntities, .translate)\n                        f(.default)\n                    })))\n",
+         "messageEntities, .translate)\n                        f(.default)\n                    })), at: SledSettings.isOn(.quickTranslate) ? 0 : actions.count)\n")
+
+    app = f"{ui}/ApplicationContext.swift"
+    edit(app, "import NewsFeedSupport\n", "import NewsFeedSupport\nimport UserNotifications\n")
+    anchor = "let firstMessage = messages.first {\n                if UIApplication.shared.applicationState == .active {\n"
+    edit(app, anchor, "let firstMessage = messages.first {\n" + (HERE / "src/banner.swift").read_text() + "                if UIApplication.shared.applicationState == .active {\n")
+
+
+def profile_id():
+    file = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift"
+    row = lambda pad, number, year: (
+        f"{pad}if SledSettings.isOn(.profileId) {{\n"
+        f"{pad}    let sledId = \"\\({number})\"\n"
+        f"{pad}    items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 90001, label: \"ID\", text: {year}, textColor: .primary, action: {{ _, _ in\n"
+        f"{pad}        UIPasteboard.general.string = sledId\n"
+        f"{pad}    }}, requestLayout: {{ animated in\n{pad}        interaction.requestLayout(animated)\n{pad}    }}))\n{pad}}}\n")
+    user = ('sledRegistrationYear(userId: user.id.id._internalGetInt64Value()).map { "\\(sledId) · " + (presentationData.strings.baseLanguageCode == "ru" ? "примерно " : "about ") + $0 } ?? sledId')
+    edit(file, "        if let cachedData = data.cachedData as? CachedUserData {\n            if let birthday = cachedData.birthday {\n",
+         row("        ", "user.id.id._internalGetInt64Value()", user) +
+         "        if let cachedData = data.cachedData as? CachedUserData {\n            if let birthday = cachedData.birthday {\n")
+    edit(file, "            if let cachedData = data.cachedData as? CachedChannelData {\n                let aboutText: String?\n",
+         row("            ", "channel.id.id._internalGetInt64Value()", "sledId") +
+         "            if let cachedData = data.cachedData as? CachedChannelData {\n                let aboutText: String?\n")
+    edit(file, "    } else if case let .legacyGroup(group) = data.peer {\n        if let cachedData = data.cachedData as? CachedGroupData {\n            let aboutText: String?\n",
+         "    } else if case let .legacyGroup(group) = data.peer {\n" + row("        ", "group.id.id._internalGetInt64Value()", "sledId") +
+         "        if let cachedData = data.cachedData as? CachedGroupData {\n            let aboutText: String?\n")
+
+
+for step in (name_and_icon, no_extensions, own_storage, older_xcode, signing_profiles, kept_messages,
+             settings_screen, ghost, copying, many_accounts, chat_tools, profile_id):
     step()
     print("ok:", step.__name__)
