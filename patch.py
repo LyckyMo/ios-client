@@ -295,6 +295,28 @@ def chat_tools():
     edit(app, anchor, "let firstMessage = messages.first {\n" + (HERE / "src/banner.swift").read_text() + "                if UIApplication.shared.applicationState == .active {\n")
 
 
+def without_premium():
+    # Speech and translation that run on the device itself, offered without the subscription.
+    speech = "submodules/TelegramUI/Components/Chat"
+    edit(f"{speech}/ChatInputDictation/Sources/ChatInputDictationModels.swift", ".allows(isPremium: context.isPremium)",
+         ".allows(isPremium: context.isPremium || SledSettings.isOn(.voiceToText))")
+    edit(f"{speech}/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift",
+         "ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium)",
+         "(SledSettings.isOn(.voiceToText) || ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium))", 2)
+    edit("submodules/TranslateUI/Sources/Translate.swift", "public func canTranslateChats(context: AccountContext) -> Bool {\n",
+         "public func canTranslateChats(context: AccountContext) -> Bool {\n"
+         "    if SledSettings.isOn(.translateChats), #available(iOS 18.0, macCatalyst 26.0, *) {\n        return true\n    }\n")
+    edit("submodules/TranslateUI/Sources/ChatTranslation.swift", "        return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate,",
+         "        if SledSettings.isOn(.translateChats) && !context.isPremium, #available(iOS 18.0, macCatalyst 26.0, *) {\n            enableLocalIfPossible = true\n        }\n"
+         "        return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate,")
+    ui = "submodules/TelegramUI/Sources"
+    edit(f"{ui}/ChatControllerContentData.swift", "if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {",
+         "if (isPremium || maybeSuggestPremium || hasAutoTranslate || SledSettings.isOn(.translateChats)) && !isHidden {")
+    edit(f"{ui}/ChatHistoryListNode.swift", "if let translationState, (isPremium || autoTranslate)  &&", "if let translationState, (isPremium || autoTranslate || SledSettings.isOn(.translateChats)) &&")
+    edit(f"{ui}/ChatControllerNode.swift", "isPremium: self.chatPresentationInterfaceState.isPremium,\n                        isActive: translationState.isEnabled,",
+         "isPremium: self.chatPresentationInterfaceState.isPremium || SledSettings.isOn(.translateChats),\n                        isActive: translationState.isEnabled,")
+
+
 def profile_id():
     file = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift"
     row = lambda pad, number, year: (
@@ -316,6 +338,6 @@ def profile_id():
 
 
 for step in (name_and_icon, no_extensions, own_storage, older_xcode, signing_profiles, kept_messages,
-             settings_screen, ghost, copying, restricted_channels, many_accounts, chat_tools, profile_id):
+             settings_screen, ghost, copying, restricted_channels, many_accounts, chat_tools, profile_id, without_premium):
     step()
     print("ok:", step.__name__)

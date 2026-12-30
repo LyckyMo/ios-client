@@ -18,6 +18,8 @@ public enum SledSettings {
         case profileId
         case forwardWithoutAuthor
         case quickTranslate
+        case translateChats
+        case voiceToText
 
         var defaultValue: Bool {
             switch self {

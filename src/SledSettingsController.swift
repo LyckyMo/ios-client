@@ -109,6 +109,11 @@ private func sledSettingsEntries(isRussian: Bool) -> [SledSettingsEntry] {
     toggle(.profileId, text("ID и год регистрации в профиле", "ID and registration year in profile"))
     footer(text("Проверка: голосовое и кружок сначала можно прослушать, перед стикером появится вопрос. Чат с запретом нужно открыть заново после включения. Каналы, которые Telegram удалил совсем, не откроются.", "Voice and video messages open for review first, stickers ask. Reopen a restricted chat after switching. Channels Telegram has removed entirely will not open."))
 
+    header(text("Без премиума", "Without Premium"))
+    toggle(.voiceToText, text("Голосовые и кружки в текст", "Voice and video messages to text"))
+    toggle(.translateChats, text("Перевод всего чата", "Translate entire chats"))
+    footer(text("Всё считает сам iPhone. При первом запуске он скачает языковые файлы. Перевод чата работает с iOS 18, полоса с кнопкой появится вверху чата на другом языке. После переключения открой чат заново.", "Runs on the iPhone itself, which downloads language files the first time. Chat translation needs iOS 18; its bar appears at the top of a chat in another language. Reopen the chat after switching."))
+
     header(text("Уведомления", "Notifications"))
     toggle(.backgroundBanners, text("Баннеры, пока приложение в фоне", "Banners while in background"))
     footer(text("Работает недолго после сворачивания, пока iOS не усыпит приложение.", "Works for a short time after leaving the app, until iOS suspends it."))
