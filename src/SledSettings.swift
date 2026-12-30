@@ -12,6 +12,7 @@ public enum SledSettings {
         case ghost
         case hideReads
         case allowCopy
+        case showRestricted
         case backgroundBanners
         case confirmSend
         case profileId
@@ -20,7 +21,7 @@ public enum SledSettings {
 
         var defaultValue: Bool {
             switch self {
-            case .ghost, .hideReads, .allowCopy, .confirmSend:
+            case .ghost, .hideReads, .allowCopy, .showRestricted, .confirmSend:
                 return false
             default:
                 return true

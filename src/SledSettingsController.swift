@@ -102,11 +102,12 @@ private func sledSettingsEntries(isRussian: Bool) -> [SledSettingsEntry] {
 
     header(text("Чаты", "Chats"))
     toggle(.allowCopy, text("Копировать и сохранять, где запрещено", "Copy and save where restricted"))
+    toggle(.showRestricted, text("Показывать запрещённые каналы", "Show restricted channels"))
     toggle(.confirmSend, text("Проверять перед отправкой", "Check before sending"))
     toggle(.forwardWithoutAuthor, text("Кнопка «Переслать без автора»", "\"Forward without author\" button"))
     toggle(.quickTranslate, text("Перевод первым в меню сообщения", "Translate first in message menu"))
     toggle(.profileId, text("ID и год регистрации в профиле", "ID and registration year in profile"))
-    footer(text("Проверка: голосовое и кружок сначала можно прослушать, перед стикером появится вопрос. Чат с запретом нужно открыть заново после включения.", "Voice and video messages open for review first, stickers ask. Reopen a restricted chat after switching."))
+    footer(text("Проверка: голосовое и кружок сначала можно прослушать, перед стикером появится вопрос. Чат с запретом нужно открыть заново после включения. Каналы, которые Telegram удалил совсем, не откроются.", "Voice and video messages open for review first, stickers ask. Reopen a restricted chat after switching. Channels Telegram has removed entirely will not open."))
 
     header(text("Уведомления", "Notifications"))
     toggle(.backgroundBanners, text("Баннеры, пока приложение в фоне", "Banners while in background"))

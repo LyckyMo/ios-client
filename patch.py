@@ -232,6 +232,14 @@ def copying():
          "                        mediaReference = .message(message: MessageReference(sourceMessage), media: media)\n                    }\n                    var text = sourceMessage.text\n")
 
 
+def restricted_channels():
+    # Chats and messages the server marks as hidden on iOS; the 18+ mark keeps its own setting.
+    edit("submodules/TelegramCore/Sources/Utils/PeerUtils.swift",
+         "    func appliesTo(platform: String, contentSettings: ContentSettings) -> Bool {\n",
+         "    func appliesTo(platform: String, contentSettings: ContentSettings) -> Bool {\n"
+         "        if self.reason != \"sensitive\" && SledSettings.isOn(.showRestricted) {\n            return false\n        }\n")
+
+
 def many_accounts():
     edit("submodules/AccountUtils/Sources/AccountUtils.swift", "maximumNumberOfAccounts = 3\n", "maximumNumberOfAccounts = 100\n")
     edit("submodules/AccountUtils/Sources/AccountUtils.swift", "maximumPremiumNumberOfAccounts = 4\n", "maximumPremiumNumberOfAccounts = 100\n")
@@ -308,6 +316,6 @@ def profile_id():
 
 
 for step in (name_and_icon, no_extensions, own_storage, older_xcode, signing_profiles, kept_messages,
-             settings_screen, ghost, copying, many_accounts, chat_tools, profile_id):
+             settings_screen, ghost, copying, restricted_channels, many_accounts, chat_tools, profile_id):
     step()
     print("ok:", step.__name__)
