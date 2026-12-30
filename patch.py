@@ -93,6 +93,57 @@ def signing_profiles():
             run("openssl", "smime", "-sign", "-nodetach", "-binary", "-outform", "der", "-signer", pem, "-inkey", pem, "-in", str(plain), "-out", str(file))
 
 
-for step in (name_and_icon, no_extensions, own_storage, older_xcode, signing_profiles):
+def kept_messages():
+    # Earlier texts of edited messages and messages deleted by their senders stay on this device.
+    core = "submodules/TelegramCore/Sources"
+    shutil.copy(HERE / "src/SledMessageAttribute.swift", SRC / core / "SyncCore/SledMessageAttribute.swift")
+    edit(f"{core}/Account/AccountManager.swift",
+         "    declareEncodable(EditedMessageAttribute.self, f: { EditedMessageAttribute(decoder: $0) })\n",
+         "    declareEncodable(EditedMessageAttribute.self, f: { EditedMessageAttribute(decoder: $0) })\n"
+         "    declareEncodable(SledMessageAttribute.self, f: { SledMessageAttribute(decoder: $0) })\n"
+         "    sledMessageCarryOver = sledCarryOver\n")
+    box = "submodules/Postbox/Sources/Postbox.swift"
+    edit(box, "public final class Transaction {",
+         "/// Set once at launch by TelegramCore: what a write over a stored message must keep from it.\n"
+         "public var sledMessageCarryOver: ((Message, StoreMessage) -> StoreMessage)?\n\npublic final class Transaction {")
+    edit(box, "            if case let .update(updatedMessage) = update(message) {\n                self.messageHistoryTable.updateMessage(id, message: updatedMessage,",
+         "            if case let .update(proposedMessage) = update(message) {\n"
+         "                let updatedMessage = sledMessageCarryOver?(message, proposedMessage) ?? proposedMessage\n"
+         "                self.messageHistoryTable.updateMessage(id, message: updatedMessage,")
+    edit(box, "    fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {\n",
+         "    fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {\n"
+         "        let messages = messages.map { message -> StoreMessage in\n"
+         "            guard let carryOver = sledMessageCarryOver, case let .Id(id) = message.id, let index = self.messageHistoryIndexTable.getIndex(id), let stored = self.messageHistoryTable.getMessage(index) else {\n"
+         "                return message\n"
+         "            }\n"
+         "            return carryOver(self.renderIntermediateMessage(stored), message)\n"
+         "        }\n")
+    replay = f"{core}/State/Sync/StateReplay+Messages.swift"
+    edit(replay, "        transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in",
+         "        let removedIds = ids.filter { id in\n"
+         "            let messageIds = transaction.messageIdsForGlobalIds([id])\n"
+         "            return messageIds.isEmpty || !sledMarkDeleted(transaction: transaction, ids: messageIds).isEmpty\n"
+         "        }\n"
+         "        transaction.deleteMessagesWithGlobalIds(removedIds, forEachMedia: { media in")
+    edit(replay, "        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAdd",
+         "        _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: sledMarkDeleted(transaction: transaction, ids: ids), manualAdd")
+    edit(f"{core}/State/HistoryViewStateValidation.swift",
+         "_internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])",
+         "_internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: sledMarkDeleted(transaction: transaction, ids: [id]))", 3)
+    edit(f"{core}/State/StoredMessageConfirmation.swift",
+         "    var regularIds: [MessageId] = []\n    var channelIds: [MessageId] = []\n    for id in ids {\n",
+         "    var regularIds: [MessageId] = []\n    var channelIds: [MessageId] = []\n    for id in sledMarkDeleted(transaction: transaction, ids: ids) {\n")
+
+    edit("submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift",
+         '            dateText = "\\(authorTitle), \\(dateText)"\n        }\n    }\n    \n    return dateText\n',
+         '            dateText = "\\(authorTitle), \\(dateText)"\n        }\n    }\n    \n'
+         '    if message.attributes.contains(where: { ($0 as? SledMessageAttribute).map { $0.deletedAt != 0 } ?? false }) {\n'
+         '        dateText = (strings.baseLanguageCode == "ru" ? "удалено " : "deleted ") + dateText\n    }\n    \n    return dateText\n')
+    edit("submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+         "        var canViewStats = false\n        var canViewAuthor = false\n", (HERE / "src/menu.swift").read_text() +
+         "        var canViewStats = false\n        var canViewAuthor = false\n")
+
+
+for step in (name_and_icon, no_extensions, own_storage, older_xcode, signing_profiles, kept_messages):
     step()
     print("ok:", step.__name__)
